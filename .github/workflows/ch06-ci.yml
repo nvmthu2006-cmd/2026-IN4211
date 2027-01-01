@@ -1,0 +1,74 @@
+name: Ch06 - EduHub CI/CD
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Restore, build and test (.NET 10)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore Ch06/EduHub.sln
+
+      - name: Build
+        run: dotnet build Ch06/EduHub.sln --no-restore --configuration Release
+
+      - name: Test and collect coverage
+        run: >-
+          dotnet test Ch06/EduHub.sln
+          --no-build
+          --configuration Release
+          --collect:"XPlat Code Coverage"
+          --results-directory Ch06/coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ch06-coverage-report
+          path: Ch06/coverage/**/coverage.cobertura.xml
+          if-no-files-found: warn
+
+  push-image:
+    name: Build and push Docker image to GHCR
+    needs: build-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./Ch06
+          file: ./Ch06/EduHub.API/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/eduhub-api:latest
+            ghcr.io/${{ github.repository_owner }}/eduhub-api:${{ github.sha }}
